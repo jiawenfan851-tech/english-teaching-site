@@ -6,7 +6,7 @@ A small website for English lessons and independent study, with vocabulary pract
 
 ## What it does
 
-- Offers a one-minute sample exercise for each school stage, with immediate feedback. Course links preselect the stage on the trial lesson form.
+- Offers short exercises by school stage, with immediate feedback and a next-question button. Families can open the trial lesson form and choose the stage there.
 - Offers vocabulary search, filters, pronunciation playback, saved words, quizzes, and review history.
 - Provides phonics, sentence patterns, and reading material for primary learners, plus 38 grammar topics for middle school.
 - Lets students resume their last stage, section, and grammar topic in the current browser. Vocabulary quizzes follow the selected list and students can browse all words marked for review.

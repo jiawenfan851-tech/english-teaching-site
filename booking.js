@@ -133,12 +133,15 @@
   }
 
   FORM.addEventListener("input", clearBookingFeedback);
-  document.querySelectorAll("[data-course-grade]").forEach(link => {
-    link.addEventListener("click", () => {
-      FORM.elements.namedItem("学生年级").value = link.dataset.courseGrade;
-      clearBookingFeedback();
-    });
+  const bookingPanel = document.querySelector("#contact");
+  function openLinkedBooking() {
+    if (["#contact", "#courses"].includes(location.hash)) bookingPanel.open = true;
+  }
+  document.querySelectorAll('a[href="#contact"]').forEach(link => {
+    link.addEventListener("click", () => { bookingPanel.open = true; });
   });
+  window.addEventListener("hashchange", openLinkedBooking);
+  openLinkedBooking();
 
   setMinimumTrialDate();
   wechat?.addEventListener("input", validateWechat);
