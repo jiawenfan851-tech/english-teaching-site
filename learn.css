@@ -511,3 +511,11 @@ button:disabled { cursor: default; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition: none !important; }
 }
+
+.today-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.today-actions [hidden] { display: none; }
+@media (max-width: 680px) { .today-actions > button { flex: 1; width: auto; } }
+
+.quiz-dialog { min-height: min(460px, calc(100dvh - 40px)); max-height: calc(100dvh - 40px); overflow-y: auto; }
+.quiz-dialog .quiz-prompt, .quiz-dialog .quiz-option { overflow-wrap: anywhere; }
+.quiz-prompt:focus { outline: none; }

@@ -8,7 +8,7 @@ import csv
 import json
 from pathlib import Path
 
-from build_curriculum_vocabulary import clean_phonetic, clean_translation
+from build_curriculum_vocabulary import clean_phonetic, clean_translation, corrected_entry
 
 
 EXAMS = {
@@ -46,14 +46,14 @@ def build_lists(path: Path) -> dict[str, list[dict[str, str]]]:
                 if config["tag"] not in tags:
                     continue
                 result[name].append(
-                    {
+                    corrected_entry({
                         "word": word,
                         "phonetic": clean_phonetic(row.get("phonetic") or ""),
                         "meaning": clean_translation(row.get("translation") or ""),
                         "level": config["label"],
                         "grade": name,
                         "stage": name,
-                    }
+                    })
                 )
 
     for items in result.values():

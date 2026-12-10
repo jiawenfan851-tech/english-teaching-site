@@ -6,11 +6,13 @@ A small website for English lessons and independent study, with vocabulary pract
 
 ## What it does
 
-- Introduces the courses and lets families request a trial lesson.
+- Offers a one-minute sample exercise for each school stage, with immediate feedback. Course links preselect the stage on the trial lesson form.
 - Offers vocabulary search, filters, pronunciation playback, saved words, quizzes, and review history.
 - Provides phonics, sentence patterns, and reading material for primary learners, plus 38 grammar topics for middle school.
-- Gives students a view of their study progress in the current browser.
-- Lets teachers manage lessons, student records, and tasks, with JSON import and export for backups.
+- Lets students resume their last stage, section, and grammar topic in the current browser. Vocabulary quizzes follow the selected list and students can browse all words marked for review.
+- Lets teachers filter lessons by date, find students by name or status, and manage tasks, with JSON import and export for backups.
+
+The primary and middle school libraries also include the 77 entries in the separate curriculum tables for numbers, months and weekdays. Core and supplementary entries are searchable by spelling, meaning and first letter.
 
 The learning content is intended for Chinese-speaking students. The interface and Chinese definitions reflect that audience.
 
@@ -46,9 +48,9 @@ Student and teacher sessions use `sessionStorage`, with expiry times of 12 and 8
 
 ## Trial lesson requests
 
-The form reads its API URL from `data-booking-endpoint` in `index.html`, currently set to `./api/booking`. It sends a request there first. If the request fails, or the endpoint is left empty, it prepares an email in the visitor's mail app and attempts to copy the details to the clipboard. The visitor must send that email themselves.
+GitHub Pages, localhost previews and local files submit directly to the Formspree form in the HTML form action. Other hosts use the configured booking API. The visitor sees a confirmation after the service returns a successful JSON response with `ok: true`. If service confirmation is unavailable, the form keeps the entries and offers a manual email or copy option.
 
-GitHub Pages serves static files and cannot run the API, so the Pages version relies on the email fallback. The repository also contains two optional booking handlers:
+The repository also contains two optional booking handlers:
 
 - `node-functions/api/booking.js` for an EdgeOne Pages function.
 - `cloudfunctions/booking/` for a standalone Node.js HTTP service on port 9000.

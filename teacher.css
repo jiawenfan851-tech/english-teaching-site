@@ -123,8 +123,7 @@ a { color: inherit; text-decoration: none; }
 @media (max-width: 600px) {
   .teacher-topbar { padding: 10px 14px; gap: 10px; }
   .teacher-brand small { display: none; }
-  .topbar-actions .button { width: 42px; padding: 0; font-size: 0; }
-  .topbar-actions .button::before { content: "退出"; font-size: 11px; }
+  .topbar-actions .button { padding: 5px 8px; font-size: 12px; }
   .teacher-nav { width: 100%; }
   .teacher-nav a { flex: 1; text-align: center; }
   .teacher-shell { width: min(100% - 28px, 1180px); padding-top: 30px; }
@@ -142,3 +141,7 @@ a { color: inherit; text-decoration: none; }
 }
 
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+.list-controls { display: flex; flex-wrap: wrap; gap: 10px 18px; padding: 14px 0; }
+.list-controls label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
+.list-controls input, .list-controls select { min-height: 40px; max-width: 13em; padding: 5px 10px; border: 1px solid #b7c7be; border-radius: 5px; color: var(--ink); background: var(--white); }

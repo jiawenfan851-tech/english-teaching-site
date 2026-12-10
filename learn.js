@@ -21,6 +21,20 @@ const wordCollisionCounts = Object.values(wordSets).flat().reduce((counts, word)
   counts.set(key, (counts.get(key) || 0) + 1);
   return counts;
 }, new Map());
+// Keep IDs from the core lists stable when the appendix contains a different sense (may / May).
+for (const stage of ["primary", "middle"]) {
+  const bySpelling = new Map(wordSets[stage].map(entry => [entry.word, entry]));
+  for (const [word, phonetic, meaning] of window.NUMBERS_AND_DATES) {
+    const entry = bySpelling.get(word);
+    if (entry) {
+      entry.inAppendix = true;
+      if (!entry.meaning.includes(meaning)) entry.meaning += "；" + meaning;
+    } else {
+      wordSets[stage].push({ word, phonetic, meaning, stage, grade: "appendix", inAppendix: true });
+    }
+  }
+  wordSets[stage].sort((a, b) => a.word.localeCompare(b.word, "en"));
+}
 const storageKey = "brightEnglishStudyV1";
 const pronunciationKey = "brightEnglishPronunciationV1";
 const pageSize = 24;
@@ -43,33 +57,27 @@ const gradeLabels = {
 
 const stageConfig = {
   primary: {
-    eyebrow: "PRIMARY SCHOOL",
     heading: "小学英语知识库",
-    description: "从自然拼读和生活词汇开始，在听、读、说、练中建立英语基础。",
     vocabularyTitle: "小学课标词汇",
     knowledgeTitle: "小学知识库",
     vocabularyLabel: "小学单词",
     knowledgeLabel: "知识主题",
-    wordFilters: [["all", "课标 505 词"], ["saved", "已收藏"]],
+    wordFilters: [["all", "全部"], ["primary", "课标主表"], ["appendix", "数词与日期"], ["saved", "已收藏"]],
     knowledgeFilters: [["all", "全部主题"], ["primary-lower", "低年级"], ["primary-upper", "高年级"]],
     legend: "《义务教育英语课程标准（2022年版）》二级词汇"
   },
   middle: {
-    eyebrow: "MIDDLE SCHOOL",
     heading: "初中英语知识库",
-    description: "系统梳理核心词汇与语法，在搜索、练习和复习中逐步掌握。",
     vocabularyTitle: "义务教育课标词汇",
     knowledgeTitle: "初中语法与知识",
     vocabularyLabel: "初中单词",
     knowledgeLabel: "知识主题",
-    wordFilters: [["all", "课标三级 1600 词"], ["saved", "已收藏"]],
+    wordFilters: [["all", "全部"], ["middle", "课标主表"], ["appendix", "数词与日期"], ["saved", "已收藏"]],
     knowledgeFilters: [["all", "全部主题"], ["grade7", "七年级"], ["grade8", "八年级"], ["grade9", "九年级"]],
     legend: "《义务教育英语课程标准（2022年版）》三级词汇"
   },
   high: {
-    eyebrow: "HIGH SCHOOL",
     heading: "高中英语知识库",
-    description: "积累高频词汇，拆解长难句，并练习阅读、语篇与写作方法。",
     vocabularyTitle: "高中课标词汇",
     knowledgeTitle: "高中知识库",
     vocabularyLabel: "高中课标词汇",
@@ -79,9 +87,7 @@ const stageConfig = {
     legend: "《普通高中英语课程标准（2017年版2020年修订）》完整 3000 词"
   },
   postgraduate: {
-    eyebrow: "POSTGRADUATE ENTRANCE EXAM",
     heading: "考研英语词库",
-    description: "覆盖阅读、完形、翻译与写作中常见的考研英语词汇。",
     vocabularyTitle: "考研英语词汇",
     knowledgeTitle: "考研备考",
     vocabularyLabel: "考研单词",
@@ -91,9 +97,7 @@ const stageConfig = {
     legend: "ECDICT 考研考试标签词汇（MIT License）"
   },
   ielts: {
-    eyebrow: "IELTS PREPARATION",
     heading: "雅思备考词库",
-    description: "面向雅思阅读、听力、口语与写作的综合备考词汇。",
     vocabularyTitle: "雅思备考词汇",
     knowledgeTitle: "雅思备考",
     vocabularyLabel: "雅思单词",
@@ -114,6 +118,7 @@ let activeWordFilter = "all";
 let activeGrammarFilter = "all";
 let selectedGrammarId = grammarTopics[0]?.id || "";
 let visibleWordCount = pageSize;
+let visibleReviewCount = pageSize;
 let currentQuiz = null;
 let pronunciationAccent = localStorage.getItem(pronunciationKey) === "gb" ? "gb" : "us";
 let availableVoices = [];
@@ -122,13 +127,22 @@ function loadState() {
   const empty = { known: [], review: [], saved: [], seen: [], grammarDone: [] };
   try {
     const parsed = JSON.parse(localStorage.getItem(storageKey));
-    return { ...empty, ...(parsed || {}) };
+    const oldIds = { "primary:a": "primary:a / an", "primary:an": "primary:a / an", ten: "middle:appendix:ten" };
+    for (const field of Object.keys(empty)) {
+      const ids = Array.isArray(parsed?.[field]) ? parsed[field] : [];
+      empty[field] = [...new Set(ids.map(id => field !== "grammarDone" && Object.hasOwn(oldIds, id) ? oldIds[id] : id))];
+    }
+    empty.known = empty.known.filter(id => !empty.review.includes(id));
+    return empty;
   } catch (_error) {
     return empty;
   }
 }
 
 let studyState = loadState();
+if (["saved", "review", "known", "seen"].some(field => studyState[field].includes("lean"))) {
+  wordSets.middle.push({ word: "lean", phonetic: "/liːn/", meaning: "v. 倾斜；倚靠", stage: "middle", grade: "extra" });
+}
 
 function saveState() {
   localStorage.setItem(storageKey, JSON.stringify(studyState));
@@ -159,15 +173,23 @@ function setMembership(listName, id, enabled) {
 
 function wordId(word) {
   const stage = word.stage || "middle";
+  if (word.grade === "appendix") return stage + ":appendix:" + word.word;
   const normalized = normalize(word.word);
   const collisionKey = `${stage}:${normalized}`;
   const baseId = wordCollisionCounts.get(collisionKey) > 1 ? `${normalized}:${word.word}` : normalized;
   return stage !== "middle" ? `${stage}:${baseId}` : baseId;
 }
 
+function rememberLesson() {
+  const topic = activeView === "grammar" ? selectedGrammarId : "";
+  localStorage.setItem("brightEnglishLastLesson", JSON.stringify({ stage: activeStage, view: activeView, topic }));
+}
+
 function updateLocation(view = activeView) {
   const url = new URL(window.location.href);
   url.searchParams.set("stage", activeStage);
+  url.searchParams.delete("topic");
+  if (view === "grammar" && selectedGrammarId) url.searchParams.set("topic", selectedGrammarId);
   url.hash = view;
   history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
 }
@@ -178,9 +200,7 @@ function renderStageControls() {
   document.querySelectorAll("[data-stage]").forEach((button) => {
     button.classList.toggle("active", button.dataset.stage === activeStage);
   });
-  document.querySelector("#stageEyebrow").textContent = config.eyebrow;
   document.querySelector("#stageHeading").textContent = config.heading;
-  document.querySelector("#stageDescription").textContent = config.description;
   document.querySelector("#vocabTitle").textContent = config.vocabularyTitle;
   document.querySelector("#grammarTitle").textContent = config.knowledgeTitle;
   document.querySelector("#vocabLabel").textContent = config.vocabularyLabel;
@@ -207,13 +227,18 @@ function setStage(stage, updateUrl = true) {
   activeGrammarFilter = "all";
   selectedGrammarId = grammarTopics[0]?.id || "";
   visibleWordCount = pageSize;
+  visibleReviewCount = pageSize;
   document.querySelector("#wordSearch").value = "";
+  document.querySelector("#wordInitial").value = "";
   renderStageControls();
   updateSummary();
   renderWords();
   renderGrammarList();
   renderReviewWords();
-  if (updateUrl) updateLocation();
+  if (updateUrl) {
+    rememberLesson();
+    updateLocation();
+  }
 }
 
 function getDaySeed() {
@@ -252,6 +277,7 @@ function updateSummary() {
 
   const date = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric", weekday: "long" }).format(new Date());
   document.querySelector("#todayDate").textContent = date;
+  document.querySelector("#todayGrammar").hidden = !grammarTopics.length;
 
   const dailyWords = getDailyWords();
   const seen = new Set(studyState.seen);
@@ -263,14 +289,15 @@ function updateSummary() {
   document.querySelector("#todayProgressText").textContent = `${done} / ${total}`;
   document.querySelector("#todayProgressBar").style.width = `${total ? (done / total) * 100 : 0}%`;
   document.querySelector("#todayMessage").textContent = done === total && total > 0
-    ? "今天的相遇已经完成，明天会有新的十个词。"
+    ? "今日任务已完成。"
     : dailyGrammar
-      ? `认识 ${dailyWords.length} 个词，再读懂“${dailyGrammar.title}”。`
-      : `认识并复习今天的 ${dailyWords.length} 个词。`;
+      ? `${dailyWords.length} 个词 · ${dailyGrammar.title}`
+      : `${dailyWords.length} 个词`;
 }
 
 function getFilteredWords() {
   const query = normalize(document.querySelector("#wordSearch")?.value);
+  const initial = document.querySelector("#wordInitial").value;
   const saved = new Set(studyState.saved);
   let filtered;
 
@@ -278,12 +305,15 @@ function getFilteredWords() {
     filtered = getDailyWords();
   } else if (activeWordFilter === "saved") {
     filtered = words.filter((word) => saved.has(wordId(word)));
+  } else if (activeWordFilter === "appendix") {
+    filtered = words.filter(word => word.inAppendix);
   } else if (activeWordFilter === "all") {
     filtered = words;
   } else {
     filtered = words.filter((word) => word.grade === activeWordFilter);
   }
 
+  if (initial) filtered = filtered.filter(word => normalize(word.word).startsWith(initial));
   if (!query) return filtered;
   return filtered.filter((word) => {
     return normalize(word.word).includes(query) || normalize(word.meaning).includes(query);
@@ -296,8 +326,6 @@ function wordCard(word) {
   const review = studyState.review.includes(id);
   const saved = studyState.saved.includes(id);
   const level = word.level || "-";
-  const gradeLabel = gradeLabels[word.grade] || "词汇";
-  const stageLabel = level === "-" || level === gradeLabel ? gradeLabel : `${gradeLabel} · ${level}`;
   return `
     <article class="word-card" data-level="${escapeHtml(level)}" data-word-id="${escapeHtml(id)}">
       <div class="word-top">
@@ -311,7 +339,6 @@ function wordCard(word) {
         </div>
       </div>
       <p class="word-meaning">${escapeHtml(word.meaning)}</p>
-      <span class="word-stage">${escapeHtml(stageLabel)}</span>
       <div class="word-actions">
         <button class="${known ? "active" : ""}" type="button" data-action="known">${known ? "已掌握" : "我认识"}</button>
         <button class="${review ? "active" : ""}" type="button" data-action="review">${review ? "复习中" : "还不熟"}</button>
@@ -325,11 +352,14 @@ function renderWords() {
   const result = getFilteredWords();
   const visible = result.slice(0, visibleWordCount);
   const label = activeWordFilter === "today" ? "今日 10 词" : activeWordFilter === "saved" ? "收藏词汇" : "符合条件";
+  const quizButton = document.querySelector("#startVocabQuiz");
+  quizButton.disabled = result.length === 0;
+  quizButton.textContent = result.length ? `开始 ${Math.min(result.length, 10)} 词小测` : "暂无可测词汇";
 
   document.querySelector("#wordResultCount").textContent = `${label} ${result.length} 个`;
   grid.innerHTML = visible.length
     ? visible.map(wordCard).join("")
-    : '<p class="empty-state">这里暂时没有词汇。可以换一个范围，或者试试别的关键词。</p>';
+    : '<p class="empty-state">无匹配词汇，请调整筛选。</p>';
   document.querySelector("#loadMoreWords").classList.toggle("hidden", visible.length >= result.length);
 }
 
@@ -337,15 +367,17 @@ function renderReviewWords() {
   const ids = new Set(studyState.review);
   const reviewWords = words.filter((word) => ids.has(wordId(word)));
   const grid = document.querySelector("#reviewWordGrid");
-  document.querySelector("#reviewHint").textContent = reviewWords.length ? `共 ${reviewWords.length} 个，先从眼前几个开始` : "还没有待复习词汇";
+  const visible = reviewWords.slice(0, visibleReviewCount);
+  document.querySelector("#reviewHint").textContent = reviewWords.length ? `已显示 ${visible.length} / ${reviewWords.length} 个` : "还没有待复习词汇";
+  document.querySelector("#loadMoreReview").classList.toggle("hidden", visible.length >= reviewWords.length);
   grid.innerHTML = reviewWords.length
-    ? reviewWords.slice(0, 24).map(wordCard).join("")
-    : '<p class="empty-state">遇到不熟悉的词时，点一下“还不熟”，它就会来到这里。</p>';
+    ? visible.map(wordCard).join("")
+    : '<p class="empty-state">在词卡上点“还不熟”即可加入复习。</p>';
 }
 
 function switchView(view, updateHash = true) {
   if (!document.querySelector(`[data-panel="${view}"]`)) return;
-  if (view === "grammar" && grammarTopics.length === 0) return;
+  if (view === "grammar" && grammarTopics.length === 0) view = "vocabulary";
   activeView = view;
   document.querySelectorAll(".view-tab").forEach((button) => button.classList.toggle("active", button.dataset.view === view));
   document.querySelectorAll(".study-view").forEach((panel) => {
@@ -354,6 +386,7 @@ function switchView(view, updateHash = true) {
     panel.classList.toggle("active", active);
   });
   if (view === "review") renderReviewWords();
+  rememberLesson();
   if (updateHash) updateLocation(view);
 }
 
@@ -510,41 +543,47 @@ function shuffled(items) {
   return copy;
 }
 
-function buildQuizQuestions(candidates, supplement = false) {
-  const candidateIds = new Set(candidates.map(wordId));
-  const supplemented = supplement && candidates.length < 10
-    ? [...candidates, ...shuffled(words.filter((word) => !candidateIds.has(wordId(word))))]
-    : candidates;
-  const questionPool = supplemented.length ? supplemented : words;
-  const optionPool = candidates.length >= 4 ? candidates : words;
-  return shuffled(questionPool).slice(0, 10).map((word) => {
-    const distractors = shuffled(optionPool.filter((item) => wordId(item) !== wordId(word) && item.meaning !== word.meaning)).slice(0, 3);
-    const options = shuffled([word, ...distractors]);
+function buildQuizQuestions(candidates) {
+  const meanings = unique(words.map((word) => word.meaning));
+  return shuffled(candidates).slice(0, 10).map((word) => {
+    const distractors = shuffled(meanings.filter((meaning) => meaning !== word.meaning)).slice(0, 3);
+    const options = shuffled([word.meaning, ...distractors]);
     return {
       word,
       prompt: word.word,
-      options: options.map((item) => item.meaning),
-      answer: options.findIndex((item) => wordId(item) === wordId(word))
+      options,
+      answer: options.indexOf(word.meaning)
     };
   }).filter((question) => question.options.length === 4);
 }
 
-function openQuiz(candidates, supplement = false) {
-  const questions = buildQuizQuestions(candidates, supplement);
+function openQuiz(candidates) {
+  const questions = buildQuizQuestions(candidates);
   if (!questions.length) return;
-  currentQuiz = { questions, index: 0, score: 0, answered: false };
+  currentQuiz = { questions, index: 0, score: 0, answered: false, opener: document.activeElement };
   const modal = document.querySelector("#quizModal");
   modal.classList.remove("hidden");
   modal.setAttribute("aria-hidden", "false");
+  document.querySelector("main").inert = true;
+  document.querySelector(".study-header").inert = true;
   document.body.style.overflow = "hidden";
   renderQuizQuestion();
 }
 
 function closeQuiz() {
+  if (!currentQuiz) return;
+  const opener = currentQuiz.opener;
+  document.querySelector("main").inert = false;
+  document.querySelector(".study-header").inert = false;
   document.querySelector("#quizModal").classList.add("hidden");
   document.querySelector("#quizModal").setAttribute("aria-hidden", "true");
   document.body.style.overflow = "";
   currentQuiz = null;
+  updateSummary();
+  renderWords();
+  if (activeView === "review") renderReviewWords();
+  if (opener?.disabled) document.querySelector("#reviewTitle").focus();
+  else opener?.focus();
 }
 
 function renderQuizQuestion() {
@@ -561,6 +600,7 @@ function renderQuizQuestion() {
   document.querySelector("#quizFeedback").textContent = "选择最贴近的中文释义";
   document.querySelector("#quizNext").classList.add("hidden");
   currentQuiz.answered = false;
+  document.querySelector("#quizPrompt").focus();
 }
 
 function finishQuiz() {
@@ -570,14 +610,13 @@ function finishQuiz() {
   document.querySelector("#quizPrompt").textContent = `${currentQuiz.score} / ${total}`;
   document.querySelector("#quizOptions").innerHTML = "";
   document.querySelector("#quizFeedback").textContent = currentQuiz.score === total
-    ? "全部答对。你已经把这些词握得很稳。"
-    : "答错的词已放进“我的复习”，下一次会更熟悉。";
+    ? "全部答对。"
+    : "错词已加入“我的复习”。";
   const next = document.querySelector("#quizNext");
   next.textContent = "完成";
   next.classList.remove("hidden");
   next.dataset.finish = "true";
-  updateSummary();
-  renderWords();
+  document.querySelector("#quizPrompt").focus();
 }
 
 function answerQuiz(index, button) {
@@ -605,6 +644,7 @@ function answerQuiz(index, button) {
   next.textContent = currentQuiz.index === currentQuiz.questions.length - 1 ? "查看结果" : "下一题";
   next.dataset.finish = "false";
   next.classList.remove("hidden");
+  next.focus();
 }
 
 function nextQuizQuestion() {
@@ -641,10 +681,19 @@ document.querySelector("#grammarFilters").addEventListener("click", (event) => {
   activeGrammarFilter = button.dataset.grammarFilter;
   document.querySelectorAll(".grammar-filter").forEach((item) => item.classList.toggle("active", item === button));
   renderGrammarList();
+  rememberLesson();
+  updateLocation();
 });
 
 document.querySelectorAll("[data-stage]").forEach((button) => {
   button.addEventListener("click", () => setStage(button.dataset.stage));
+});
+
+const initialSelect = document.querySelector("#wordInitial");
+for (const letter of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") initialSelect.add(new Option(letter, letter.toLowerCase()));
+initialSelect.addEventListener("change", () => {
+  visibleWordCount = pageSize;
+  renderWords();
 });
 
 document.querySelector("#wordSearch").addEventListener("input", () => {
@@ -657,17 +706,34 @@ document.querySelector("#loadMoreWords").addEventListener("click", () => {
   renderWords();
 });
 
+document.querySelector("#loadMoreReview").addEventListener("click", () => {
+  visibleReviewCount += pageSize;
+  renderReviewWords();
+});
+
+document.querySelector("#todayGrammar").addEventListener("click", () => {
+  const topic = getDailyGrammar();
+  if (!topic) return;
+  activeGrammarFilter = "all";
+  selectedGrammarId = topic.id;
+  document.querySelectorAll(".grammar-filter").forEach(button => button.classList.toggle("active", button.dataset.grammarFilter === "all"));
+  renderGrammarList();
+  switchView("grammar");
+  document.querySelector("#grammarLesson").scrollIntoView({ block: "start" });
+});
+
 document.querySelector("#startToday").addEventListener("click", () => {
   activeWordFilter = "today";
   visibleWordCount = pageSize;
   document.querySelector("#wordSearch").value = "";
+  document.querySelector("#wordInitial").value = "";
   document.querySelectorAll(".filter-tab").forEach((button) => button.classList.remove("active"));
   switchView("vocabulary");
   renderWords();
   document.querySelector("#vocabularyView").scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
-document.querySelector("#startVocabQuiz").addEventListener("click", () => openQuiz(getFilteredWords(), true));
+document.querySelector("#startVocabQuiz").addEventListener("click", () => openQuiz(getFilteredWords()));
 document.querySelector("#reviewQuiz").addEventListener("click", () => {
   const reviewIds = new Set(studyState.review);
   const candidates = words.filter((word) => reviewIds.has(wordId(word)));
@@ -694,6 +760,8 @@ document.addEventListener("click", (event) => {
   if (grammarItem) {
     selectedGrammarId = grammarItem.dataset.grammarId;
     renderGrammarList();
+    rememberLesson();
+    updateLocation();
     if (window.matchMedia("(max-width: 680px)").matches) {
       document.querySelector("#grammarLesson").scrollIntoView({ behavior: "smooth", block: "start" });
     }
@@ -741,5 +809,10 @@ if ("speechSynthesis" in window) window.speechSynthesis.addEventListener?.("voic
 renderPronunciationControl();
 
 setStage(activeStage, false);
+const initialTopic = new URLSearchParams(location.search).get("topic");
+if (grammarTopics.some(topic => topic.id === initialTopic)) {
+  selectedGrammarId = initialTopic;
+  renderGrammarList();
+}
 const initialView = location.hash.replace("#", "");
 switchView(["vocabulary", "grammar", "review"].includes(initialView) ? initialView : "vocabulary", false);

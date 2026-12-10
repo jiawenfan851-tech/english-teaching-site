@@ -64,7 +64,12 @@ function renderWorkspace() {
 }
 
 function renderCourses() {
-  const courses = [...workspace.courses].sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`));
+  const scope = $("#courseScope").value;
+  const courses = workspace.courses.filter(course => {
+    if (scope === "today") return course.date === todayIso && course.status !== "cancelled";
+    if (scope === "upcoming") return course.date >= todayIso && course.status === "scheduled";
+    return true;
+  }).sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`));
   $("#courseTotal").textContent = `${courses.length} 条记录`;
   $("#courseList").innerHTML = courses.length ? courses.map((course) => `
     <article class="data-row">
@@ -72,15 +77,19 @@ function renderCourses() {
       <div><h3>${escapeHtml(course.student)}</h3><p>${escapeHtml(course.topic)}</p></div>
       <span class="status ${escapeHtml(course.status)}">${statusLabels[course.status] || "待上课"}</span>
       <div class="row-actions">
-        <button class="button compact" type="button" data-edit-course="${course.id}">编辑</button>
-        <button class="button compact danger" type="button" data-delete-course="${course.id}">删除</button>
+        <button class="button compact" type="button" data-edit-course="${escapeHtml(course.id)}">编辑</button>
+        <button class="button compact danger" type="button" data-delete-course="${escapeHtml(course.id)}">删除</button>
       </div>
-    </article>`).join("") : '<div class="empty-row">暂无课程安排</div>';
+    </article>`).join("") : '<div class="empty-row">当前范围内没有课程</div>';
 }
 
 function renderStudents() {
   const rank = { new: 0, active: 1, paused: 2 };
-  const students = [...workspace.students].sort((a, b) => (rank[a.status] ?? 9) - (rank[b.status] ?? 9));
+  const status = $("#studentScope").value;
+  const query = $("#findStudent").value.trim().toLocaleLowerCase();
+  const students = workspace.students.filter(student =>
+    (status === "all" || student.status === status) && String(student.name || "").toLocaleLowerCase().includes(query)
+  ).sort((a, b) => (rank[a.status] ?? 9) - (rank[b.status] ?? 9));
   $("#studentTotal").textContent = `${students.length} 位学生`;
   $("#studentList").innerHTML = students.length ? students.map((student) => `
     <article class="data-row">
@@ -88,23 +97,27 @@ function renderStudents() {
       <div><p>${escapeHtml(student.goal || "未记录学习目标")}</p></div>
       <div><span class="status ${escapeHtml(student.status)}">${statusLabels[student.status] || "待联系"}</span><p>${escapeHtml(student.wechat || "未记录微信号")}</p></div>
       <div class="row-actions">
-        <button class="button compact" type="button" data-edit-student="${student.id}">编辑</button>
-        <button class="button compact danger" type="button" data-delete-student="${student.id}">删除</button>
+        <button class="button compact" type="button" data-edit-student="${escapeHtml(student.id)}">编辑</button>
+        <button class="button compact danger" type="button" data-delete-student="${escapeHtml(student.id)}">删除</button>
       </div>
-    </article>`).join("") : '<div class="empty-row">暂无学生档案</div>';
+    </article>`).join("") : '<div class="empty-row">当前条件下没有学生档案</div>';
 }
+
+$("#findStudent").addEventListener("input", renderStudents);
+$("#studentScope").addEventListener("change", renderStudents);
+$("#courseScope").addEventListener("change", renderCourses);
 
 function renderTasks() {
   const tasks = [...workspace.tasks].sort((a, b) => Number(a.done) - Number(b.done) || (a.dueDate || "9999").localeCompare(b.dueDate || "9999"));
   $("#taskTotal").textContent = `${tasks.filter((task) => !task.done).length} 项未完成`;
   $("#taskList").innerHTML = tasks.length ? tasks.map((task) => `
     <article class="data-row task-row ${task.done ? "done" : ""}">
-      <input class="task-check" type="checkbox" ${task.done ? "checked" : ""} data-toggle-task="${task.id}" aria-label="标记待办完成" />
+      <input class="task-check" type="checkbox" ${task.done ? "checked" : ""} data-toggle-task="${escapeHtml(task.id)}" aria-label="标记待办完成" />
       <div><h3>${escapeHtml(task.title)}</h3></div>
       <div><span class="status scheduled">${escapeHtml(task.type)}</span><p>${task.dueDate ? `截止 ${formatDate(task.dueDate)}` : "无截止日期"}</p></div>
       <div class="row-actions">
-        <button class="button compact" type="button" data-edit-task="${task.id}">编辑</button>
-        <button class="button compact danger" type="button" data-delete-task="${task.id}">删除</button>
+        <button class="button compact" type="button" data-edit-task="${escapeHtml(task.id)}">编辑</button>
+        <button class="button compact danger" type="button" data-delete-task="${escapeHtml(task.id)}">删除</button>
       </div>
     </article>`).join("") : '<div class="empty-row">暂无教学待办</div>';
 }

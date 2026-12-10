@@ -9,9 +9,17 @@
   const trialDate = FORM.elements.namedItem("希望试听日期");
   const wechat = FORM.elements.namedItem("微信号");
   const optionalContact = FORM.elements.namedItem("联系电话或邮箱");
-  const domesticEndpoint = (FORM.dataset.bookingEndpoint || "").trim();
+  const configuredEndpoint = (FORM.dataset.bookingEndpoint || "").trim();
+  const staticHost = location.protocol === "file:" || location.hostname.endsWith(".github.io") ||
+    ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  const useProvider = !configuredEndpoint || (staticHost && configuredEndpoint === "./api/booking");
+  const endpoint = useProvider ? FORM.action : configuredEndpoint;
+  const fallback = document.querySelector("#bookingFallback");
+  const mailLink = document.querySelector("#bookingMailLink");
+  const manualText = document.querySelector("#manualBookingText");
   const teacherEmail = "jiawenfan851@gmail.com";
-  const originalButtonText = submitButton?.textContent || "发送预约";
+  const originalButtonText = "提交预约";
+  submitButton.textContent = originalButtonText;
   let isSubmitting = false;
 
   function getLocalDateString(date) {
@@ -78,35 +86,59 @@
     }
   }
 
-  async function submitToDomesticEndpoint(details) {
+  async function submitBooking(details) {
+    const fields = Object.fromEntries(new FormData(FORM));
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 12000);
     try {
-      const response = await fetch(domesticEndpoint, {
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ details, fields: Object.fromEntries(new FormData(FORM)) }),
+        body: JSON.stringify(useProvider ? fields : { details, fields }),
         signal: controller.signal
       });
-      if (!response.ok) throw new Error("Domestic booking endpoint failed");
-      return true;
+      if (!response.ok || (await response.json()).ok !== true) {
+        throw new Error("Booking was not confirmed");
+      }
     } finally {
       window.clearTimeout(timeoutId);
     }
   }
 
-  async function openEmailDraft(details) {
-    const copied = await copyDetails(details);
-    const subject = encodeURIComponent("新的英语课程预约");
-    const body = encodeURIComponent(details);
-    window.location.href = `mailto:${teacherEmail}?subject=${subject}&body=${body}`;
-    showStatus(
-      copied
-        ? "预约信息已复制，并已尝试打开邮件应用。请在邮件中点击发送；若没有打开，可直接把已复制的信息粘贴到常用邮箱。"
-        : "已尝试打开邮件应用，请在邮件中点击发送。",
-      "success"
-    );
+  function prepareEmail(details, message) {
+    mailLink.href = `mailto:${teacherEmail}?subject=${encodeURIComponent("新的英语课程预约")}&body=${encodeURIComponent(details)}`;
+    manualText.value = details;
+    manualText.hidden = true;
+    fallback.hidden = false;
+    showStatus(message, "uncertain");
   }
+
+  document.querySelector("#copyBookingDetails").addEventListener("click", async () => {
+    if (await copyDetails(manualText.value)) {
+      showStatus("预约内容已复制，可以粘贴到邮件中发给老师。", "pending");
+    } else {
+      manualText.hidden = false;
+      manualText.focus();
+      manualText.select();
+      showStatus("请复制下方的预约内容，并通过邮件发给老师。", "pending");
+    }
+  });
+
+  function clearBookingFeedback() {
+    fallback.hidden = true;
+    manualText.value = "";
+    mailLink.removeAttribute("href");
+    STATUS.textContent = "";
+    STATUS.className = "booking-status";
+  }
+
+  FORM.addEventListener("input", clearBookingFeedback);
+  document.querySelectorAll("[data-course-grade]").forEach(link => {
+    link.addEventListener("click", () => {
+      FORM.elements.namedItem("学生年级").value = link.dataset.courseGrade;
+      clearBookingFeedback();
+    });
+  });
 
   setMinimumTrialDate();
   wechat?.addEventListener("input", validateWechat);
@@ -120,24 +152,22 @@
       return;
     }
 
+    clearBookingFeedback();
     const details = bookingDetails();
     isSubmitting = true;
     submitButton.disabled = true;
-    submitButton.textContent = domesticEndpoint ? "正在提交……" : "正在整理……";
-    showStatus(domesticEndpoint ? "正在提交，请稍候……" : "正在生成预约邮件……", "pending");
+    submitButton.textContent = "提交中…";
+    FORM.setAttribute("aria-busy", "true");
 
     try {
-      if (domesticEndpoint) {
-        await submitToDomesticEndpoint(details);
-        FORM.reset();
-        setMinimumTrialDate();
-        showStatus("试听申请已提交，老师查看后会与你联系确认时间。", "success");
-      } else {
-        await openEmailDraft(details);
-      }
+      await submitBooking(details);
+      FORM.reset();
+      setMinimumTrialDate();
+      showStatus("预约已接收，老师将与你确认时间。", "success");
     } catch (_) {
-      await openEmailDraft(details);
+      prepareEmail(details, "暂未确认提交。请保留此页，或通过邮件联系老师。");
     } finally {
+      FORM.removeAttribute("aria-busy");
       isSubmitting = false;
       submitButton.disabled = false;
       submitButton.textContent = originalButtonText;

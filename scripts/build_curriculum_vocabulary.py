@@ -38,14 +38,16 @@ PRIMARY_OCR_CORRECTIONS = {
     "top": "top",
 }
 
-# These four entries are visible in the official PDF but dropped entirely by
+# These entries are visible in the official PDF but dropped entirely by
 # pdftotext because of the embedded font encoding.
-PRIMARY_DROPPED_BY_PDF_TEXT = ["good", "ill", "see", "zoo"]
+PRIMARY_DROPPED_BY_PDF_TEXT = ["good", "ill", "sad", "see", "zoo"]
 
 # The official PDF uses an embedded font whose text layer occasionally drops
 # or substitutes glyphs. These corrections were checked against the rendered
 # pages of Appendix 3, rather than inferred from the old website word list.
 COMPULSORY_OCR_CORRECTIONS = {
+    "ten": "tell",
+    "lean": "learn",
     "activiy": "activity",
     "arive": "arrive",
     "blod": "blood",
@@ -206,7 +208,7 @@ def extract_primary_words(text: str) -> list[str]:
     for entry in raw_entries:
         canonical = re.sub(r"\s*\(.*$", "", entry).strip()
         if canonical.casefold() == "a/an":
-            words.extend(["a", "an"])
+            words.append("a / an")
         else:
             words.append(PRIMARY_OCR_CORRECTIONS.get(canonical.casefold(), canonical))
 
@@ -291,6 +293,8 @@ def extract_compulsory_words(text: str) -> list[str]:
                 "pe": "PE",
                 "tv": "TV",
             }[canonical]
+        elif canonical in {"china", "chinese", "christmas", "english", "internet", "olympic"}:
+            canonical = canonical.capitalize()
         elif canonical == "t-shirt":
             canonical = "T-shirt"
         elif canonical == "x-ray":
@@ -386,6 +390,17 @@ def clean_phonetic(value: str) -> str:
     return f"/{value}/" if value else ""
 
 
+LEXICAL_CORRECTIONS = json.loads(Path(__file__).with_name("lexical_corrections.json").read_text(encoding="utf-8"))
+
+
+def corrected_entry(entry: dict[str, str]) -> dict[str, str]:
+    word = entry["word"]
+    if not entry["phonetic"] or word == "a / an":
+        entry["phonetic"] = LEXICAL_CORRECTIONS["phonetics"].get(word, entry["phonetic"])
+    entry["meaning"] = LEXICAL_CORRECTIONS["meanings"].get(word, entry["meaning"])
+    return entry
+
+
 def make_entry(
     word: str,
     grade: str,
@@ -416,14 +431,14 @@ def make_entry(
     meaning_key = "miss-title" if word == "Miss" else word.casefold()
     meaning = MEANING_OVERRIDES.get(meaning_key, meaning)
 
-    return {
+    return corrected_entry({
         "word": word,
         "phonetic": phonetic,
         "meaning": meaning,
         "level": level,
         "grade": grade,
         "stage": stage,
-    }
+    })
 
 
 def main() -> None:

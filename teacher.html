@@ -7,6 +7,7 @@
     <title>教学工作台 | Bright English</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./teacher.css" />
+    <link rel="stylesheet" href="./ui.css" />
   </head>
   <body>
     <header class="teacher-topbar">
@@ -52,12 +53,17 @@
       </div>
 
       <section class="workspace-panel" id="schedule">
-        <div class="panel-heading"><h2>课程安排</h2><span id="courseTotal"></span></div>
+        <div class="panel-heading"><h2>课程安排</h2><span id="courseTotal" role="status"></span></div>
+        <div class="list-controls"><label>查看课程 <select id="courseScope"><option value="all">全部课程</option><option value="today">今日课程</option><option value="upcoming">待上的课程</option></select></label></div>
         <div class="data-list" id="courseList"></div>
       </section>
 
       <section class="workspace-panel" id="students">
-        <div class="panel-heading"><h2>学生档案</h2><span id="studentTotal"></span></div>
+        <div class="panel-heading"><h2>学生档案</h2><span id="studentTotal" role="status"></span></div>
+        <div class="list-controls">
+          <label>查找学生 <input type="search" id="findStudent" placeholder="输入学生姓名" autocomplete="off" /></label>
+          <label>学习状态 <select id="studentScope"><option value="all">全部状态</option><option value="new">待联系</option><option value="active">在读</option><option value="paused">暂停</option></select></label>
+        </div>
         <div class="data-list" id="studentList"></div>
       </section>
 
